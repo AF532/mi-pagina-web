@@ -5,4 +5,4 @@ out_dir  = "docs"
 
 [web.app]
 title = "NEXORA"
-base_path = "mi_pagina_web"
+base_path = "mi-pagina-web"
