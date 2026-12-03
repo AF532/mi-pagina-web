@@ -1,562 +1,613 @@
 
 use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy)]
-struct Product {
-    name: &'static str,
-    category: &'static str,
-    price: &'static str,
-    price_value: u32,
-    image: &'static str,
+const API_URL: &str = "http://127.0.0.1:3000/productos";
+const CHAT_API_URL: &str = "http://127.0.0.1:3000/chat";
+
+// =====================================
+// MODELOS DE LA API
+// =====================================
+
+#[derive(Serialize)]
+struct ChatRequest {
+    message: String,
 }
 
-const PRODUCTS: [Product; 14] = [
-    Product {
-        name: "Audífonos inalámbricos",
-        category: "Audio",
-        price: "$599",
-        price_value: 599,
-        image: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=600",
-    },
-    Product {
-        name: "Smartwatch",
-        category: "Accesorios",
-        price: "$899",
-        price_value: 899,
-        image: "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600",
-    },
-    Product {
-        name: "Cámara digital",
-        category: "Electrónica",
-        price: "$1,499",
-        price_value: 1499,
-        image: "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=600",
-    },
-    Product {
-        name: "Tenis deportivos",
-        category: "Ropa",
-        price: "$750",
-        price_value: 750,
-        image: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=600",
-    },
-    Product {
-        name: "Silla de oficina",
-        category: "Hogar",
-        price: "$1,200",
-        price_value: 1200,
-        image: "https://images.unsplash.com/photo-1503602642458-232111445657?w=600",
-    },
-    Product {
-        name: "Teclado inalámbrico",
-        category: "Electrónica",
-        price: "$850",
-        price_value: 850,
-        image: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=600",
-    },
-    Product {
-        name: "Bocina Bluetooth",
-        category: "Audio",
-        price: "$699",
-        price_value: 699,
-        image: "https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?w=600",
-    },
-    Product {
-        name: "Mouse inalámbrico",
-        category: "Electrónica",
-        price: "$399",
-        price_value: 399,
-        image: "https://images.unsplash.com/photo-1527814050087-3793815479db?w=600",
-    },
-    Product {
-        name: "Tablet",
-        category: "Electrónica",
-        price: "$2,499",
-        price_value: 2499,
-        image: "https://images.unsplash.com/photo-1544244015-0df4b3ffc6b0?w=600",
-    },
-    Product {
-        name: "Mochila",
-        category: "Ropa",
-        price: "$550",
-        price_value: 550,
-        image: "https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=600",
-    },
-    Product {
-        name: "Lámpara de escritorio",
-        category: "Hogar",
-        price: "$450",
-        price_value: 450,
-        image: "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=600",
-    },
-    Product {
-        name: "Monitor",
-        category: "Electrónica",
-        price: "$2,899",
-        price_value: 2899,
-        image: "https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=600",
-    },
-    Product {
-        name: "Auriculares deportivos",
-        category: "Audio",
-        price: "$499",
-        price_value: 499,
-        image: "https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=600",
-    },
-    Product {
-        name: "Reloj clásico",
-        category: "Accesorios",
-        price: "$799",
-        price_value: 799,
-        image: "https://images.unsplash.com/photo-1524805444758-089113d48a6d?w=600",
-    },
-];
+#[derive(Deserialize)]
+struct ChatResponse {
+    reply: String,
+}
 
-// ORDEN MEZCLADO PARA EL CARRUSEL
-const HERO_ORDER: [usize; 14] = [
-    8, 2, 0, 11, 6, 3, 5,
-    9, 1, 12, 4, 7, 10, 13,
-];
+#[derive(Clone, Debug, Deserialize)]
+struct Producto {
+    id: i32,
+    nombre: String,
+    categoria: String,
+    precio: f64,
+    imagen: Option<String>,
+    disponible: bool,
+}
+
+// =====================================
+// MODELO DE MENSAJES
+// =====================================
+
+#[derive(Clone, Debug)]
+struct MensajeChat {
+    es_usuario: bool,
+    texto: String,
+}
+
+// =====================================
+// APLICACION PRINCIPAL
+// =====================================
 
 fn main() {
     dioxus::launch(App);
 }
 
+#[allow(non_snake_case)]
 fn App() -> Element {
-    // NAVEGACIÓN
+    // PRODUCTOS
+    let mut products = use_signal(|| Vec::<Producto>::new());
+    let mut loading = use_signal(|| true);
+    let mut api_error = use_signal(|| None::<String>);
+
+    // NAVEGACION
     let mut show_catalog = use_signal(|| false);
 
-    // BÚSQUEDA Y FILTROS
+    // BUSQUEDA Y FILTROS
     let mut search = use_signal(String::new);
-    let mut category = use_signal(|| "Todos".to_string());
-    let mut sort = use_signal(|| "default".to_string());
+    let mut selected_category = use_signal(|| "Todos".to_string());
+    let mut sort_order = use_signal(|| "default".to_string());
 
     // CARRITO
-    let mut cart = use_signal(|| Vec::<(usize, u32)>::new());
+    let mut cart = use_signal(|| Vec::<(usize, usize)>::new());
     let mut show_cart = use_signal(|| false);
 
-    let query = search.read().to_lowercase();
-    let selected = category.read().clone();
+    // COMPRA
+    let mut purchase_completed = use_signal(|| false);
+
+    // PRODUCTO AGREGADO
+    let mut recently_added = use_signal(|| None::<usize>);
+
+    // NEXORA AI
+    let mut show_ai = use_signal(|| false);
+    let mut ai_input = use_signal(String::new);
+    let mut ai_messages = use_signal(|| Vec::<MensajeChat>::new());
+    let mut ai_loading = use_signal(|| false);
+
+    // =====================================
+    // CONSULTAR PRODUCTOS AL INICIAR
+    // =====================================
+
+    use_effect(move || {
+        spawn(async move {
+            loading.set(true);
+            api_error.set(None);
+
+            let resultado = async {
+                let response = reqwest::get(API_URL)
+                    .await
+                    .map_err(|error| {
+                        format!("No se pudo conectar con la API: {error}")
+                    })?;
+
+                let response = response
+                    .error_for_status()
+                    .map_err(|error| {
+                        format!("La API respondió con un error: {error}")
+                    })?;
+
+                let data = response
+                    .json::<Vec<Producto>>()
+                    .await
+                    .map_err(|error| {
+                        format!("No se pudieron interpretar los productos: {error}")
+                    })?;
+
+                Ok::<Vec<Producto>, String>(data)
+            }
+            .await;
+
+            match resultado {
+                Ok(data) => {
+                    products.set(data);
+                    api_error.set(None);
+                }
+                Err(error) => {
+                    api_error.set(Some(error));
+                }
+            }
+
+            loading.set(false);
+        });
+    });
+
+    // =====================================
+    // DATOS DEL CATALOGO
+    // =====================================
+
+    let product_list = products();
+
+    // CATEGORIAS DINAMICAS
+    let mut categories = vec!["Todos".to_string()];
+
+    for product in product_list.iter().filter(|p| p.disponible) {
+        if !categories.contains(&product.categoria) {
+            categories.push(product.categoria.clone());
+        }
+    }
 
     // FILTRAR PRODUCTOS
-    let mut filtered: Vec<(usize, Product)> = PRODUCTS
+    let search_text = search().to_lowercase();
+    let current_category = selected_category();
+
+    let mut filtered: Vec<(usize, Producto)> = product_list
         .iter()
-        .copied()
+        .cloned()
         .enumerate()
         .filter(|(_, product)| {
-            (selected == "Todos" || product.category == selected)
-                && product.name.to_lowercase().contains(&query)
+            if !product.disponible {
+                return false;
+            }
+
+            let matches_search = search_text.is_empty()
+                || product.nombre.to_lowercase().contains(&search_text)
+                || product.categoria.to_lowercase().contains(&search_text);
+
+            let matches_category = current_category == "Todos"
+                || product.categoria == current_category;
+
+            matches_search && matches_category
         })
         .collect();
 
-    // ORDENAR PRODUCTOS
-    match sort.read().as_str() {
-        "price-low" => {
-            filtered.sort_by_key(|(_, product)| product.price_value);
+    // ORDENAMIENTO
+    match sort_order().as_str() {
+        "low" => {
+            filtered.sort_by(|(_, a), (_, b)| {
+                a.precio.total_cmp(&b.precio)
+            });
         }
-        "price-high" => {
-            filtered.sort_by_key(|(_, product)| {
-                std::cmp::Reverse(product.price_value)
+        "high" => {
+            filtered.sort_by(|(_, a), (_, b)| {
+                b.precio.total_cmp(&a.precio)
             });
         }
         "name" => {
-            filtered.sort_by_key(|(_, product)| product.name);
+            filtered.sort_by(|(_, a), (_, b)| {
+                a.nombre.cmp(&b.nombre)
+            });
         }
         _ => {}
     }
 
-    // PRODUCTOS DEL CARRITO
-    let cart_items: Vec<(usize, Product, u32)> = cart
-        .read()
+    // =====================================
+    // TOTALES DEL CARRITO
+    // =====================================
+
+    let cart_items = cart();
+
+    let cart_count: usize = cart_items
+        .iter()
+        .map(|(_, quantity)| *quantity)
+        .sum();
+
+    let cart_total: f64 = cart_items
         .iter()
         .filter_map(|(index, quantity)| {
-            PRODUCTS
+            product_list
                 .get(*index)
-                .map(|product| (*index, *product, *quantity))
-        })
-        .collect();
-
-    let cart_count: u32 = cart_items
-        .iter()
-        .map(|(_, _, quantity)| quantity)
-        .sum();
-
-    let total: u32 = cart_items
-        .iter()
-        .map(|(_, product, quantity)| {
-            product.price_value * quantity
+                .map(|product| product.precio * *quantity as f64)
         })
         .sum();
+
+    // =====================================
+    // INTERFAZ
+    // =====================================
 
     rsx! {
         document::Stylesheet { href: asset!("/assets/main.css") }
 
-        // ENCABEZADO
-        header {
-            div { class: "logo", "NEXORA" }
+        div { class: "app",
 
-            nav {
-                button {
-                    class: "nav-button",
-                    onclick: move |_| show_catalog.set(false),
-                    "Inicio"
-                }
-
-                button {
-                    class: "nav-button",
-                    onclick: move |_| show_catalog.set(true),
-                    "Productos"
-                }
-            }
-
-            button { class: "cart-button", onclick: move |_| show_cart.set(true),
-
-                "Mi carrito "
-
-                span { class: "cart-count", "{cart_count}" }
-            }
-        }
-
-        main {
-            // =========================
-            // PORTADA
-            // =========================
-            section {
-                id: "inicio",
-
-                class: if show_catalog() { "hero hidden-page" } else { "hero page-enter" },
-
-                div { class: "hero-layout",
-
-                    // TEXTO PRINCIPAL
-                    div { class: "hero-content",
-
-                        p { class: "eyebrow", "TECNOLOGÍA · ESTILO · INNOVACIÓN" }
-
-                        h1 { "Descubre algo extraordinario." }
-
-                        p { class: "hero-description",
-                            "Encuentra tecnología, accesorios y productos seleccionados para mejorar tu día a día."
-                        }
-
-                        button {
-                            class: "hero-button",
-                            onclick: move |_| show_catalog.set(true),
-                            "Explorar productos →"
-                        }
-
-                        div { class: "hero-benefits",
-
-                            span { "✦ Variedad de productos" }
-
-                            span { "✦ Tecnología y calidad" }
-                        }
-                    }
-
-                    // =========================
-                    // ESCAPARATE ANIMADO
-                    // =========================
-                    div { class: "hero-showcase",
-
-                        div { class: "showcase-label", "PRODUCTOS DESTACADOS" }
-
-                        div { class: "hero-marquee",
-
-                            div { class: "hero-marquee-track",
-
-                                // PRIMER GRUPO
-                                div { class: "hero-group",
-
-                                    for index in HERO_ORDER.iter().copied() {
-                                        article {
-                                            key: "first-{index}",
-                                            class: "hero-card",
-
-                                            img {
-                                                src: "{PRODUCTS[index].image}",
-                                                alt: "{PRODUCTS[index].name}",
-                                            }
-
-                                            div { class: "hero-card-info",
-
-                                                small { "{PRODUCTS[index].category}" }
-
-                                                h3 { "{PRODUCTS[index].name}" }
-
-                                                strong { "{PRODUCTS[index].price} MXN" }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // SEGUNDO GRUPO
-                                // DUPLICADO PARA MOVIMIENTO CONTINUO
-                                div { class: "hero-group",
-
-                                    for index in HERO_ORDER.iter().copied() {
-                                        article {
-                                            key: "second-{index}",
-                                            class: "hero-card",
-
-                                            img {
-                                                src: "{PRODUCTS[index].image}",
-                                                alt: "{PRODUCTS[index].name}",
-                                            }
-
-                                            div { class: "hero-card-info",
-
-                                                small { "{PRODUCTS[index].category}" }
-
-                                                h3 { "{PRODUCTS[index].name}" }
-
-                                                strong { "{PRODUCTS[index].price} MXN" }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        p { class: "showcase-caption", "Descubre nuestra selección de productos" }
-                    }
-                }
-            }
-
-            // =========================
-            // CATÁLOGO
-            // =========================
-            section {
-                id: "productos",
-
-                class: if show_catalog() { "catalog page-enter" } else { "catalog hidden-page" },
-
-                button {
-                    class: "back-button",
-                    onclick: move |_| show_catalog.set(false),
-                    "← Volver al inicio"
-                }
-
-                // TÍTULO Y BUSCADOR
-                div { class: "catalog-heading",
+            // =====================================
+            // NAVEGACION
+            // =====================================
+            header {
+                div { class: "nav-container",
 
                     div {
-                        p { class: "eyebrow", "NUESTRO CATÁLOGO" }
+                        class: "logo",
 
-                        h2 { "Descubre nuestros productos" }
-
-                        p { class: "subtitle", "Encuentra algo que te guste." }
-                    }
-
-                    input {
-                        class: "search-input",
-                        placeholder: "⌕ Buscar productos...",
-                        value: "{search}",
-
-                        oninput: move |event| {
-                            search.set(event.value());
+                        onclick: move |_| {
+                            show_catalog.set(false);
+                            show_cart.set(false);
                         },
+
+                        "NEXORA"
                     }
-                }
 
-                // CATEGORÍAS
-                div { class: "categories",
+                    nav {
+                        a {
+                            class: "nav-button",
+                            href: "#",
 
-                    for cat in ["Todos", "Audio", "Accesorios", "Electrónica", "Ropa", "Hogar"] {
-                        button {
-                            class: if selected == cat { "category-button active" } else { "category-button" },
-
-                            onclick: move |_| {
-                                category.set(cat.to_string());
+                            onclick: move |event| {
+                                event.prevent_default();
+                                show_catalog.set(false);
+                                show_cart.set(false);
                             },
 
-                            "{cat}"
+                            "Inicio"
+                        }
+
+                        a {
+                            class: "nav-button",
+                            href: "#catalogo",
+
+                            onclick: move |event| {
+                                event.prevent_default();
+                                show_catalog.set(true);
+                                show_cart.set(false);
+                            },
+
+                            "Catálogo"
                         }
                     }
-                }
 
-                // ORDENAMIENTO
-                div { class: "sort-container",
+                    button {
+                        class: "cart-button",
 
-                    label { "Ordenar por:" }
-
-                    select {
-                        class: "sort-select",
-                        value: "{sort}",
-
-                        onchange: move |event| {
-                            sort.set(event.value());
+                        onclick: move |_| {
+                            show_cart.set(true);
                         },
 
-                        option { value: "default", "Recomendados" }
+                        "Carrito"
 
-                        option { value: "price-low", "Menor precio" }
-
-                        option { value: "price-high", "Mayor precio" }
-
-                        option { value: "name", "Nombre A-Z" }
+                        span { class: "cart-count", "{cart_count}" }
                     }
                 }
+            }
 
-                // PRODUCTOS
-                div { class: "products",
+            // =====================================
+            // PORTADA PRINCIPAL
+            // =====================================
+            if !show_catalog() {
+                section { class: "hero",
 
-                    for (index , product) in filtered.iter().copied() {
-                        article { class: "product",
+                    div { class: "hero-layout",
 
-                            div { class: "product-image",
+                        div { class: "hero-content",
 
-                                img {
-                                    src: "{product.image}",
-                                    alt: "{product.name}",
-                                }
+                            small { class: "eyebrow", "BIENVENIDO A NEXORA" }
+
+                            h1 { "Descubre una nueva forma de comprar." }
+
+                            p { class: "hero-description",
+                                "Tecnología, accesorios y productos seleccionados para acompañarte en cada momento."
                             }
+                        }
 
-                            div { class: "product-info",
+                        // CARRUSEL DE IMAGENES
+                        div { class: "hero-showcase",
 
-                                small { "{product.category}" }
+                            div { class: "hero-marquee",
 
-                                h3 { "{product.name}" }
+                                div { class: "hero-marquee-track",
 
-                                div { class: "product-bottom",
+                                    // PRIMER GRUPO
+                                    div { class: "hero-group",
 
-                                    strong { "{product.price} MXN" }
+                                        for product in product_list.iter().filter(|p| p.disponible) {
+                                            if let Some(image) = &product.imagen {
+                                                div {
+                                                    class: "hero-card",
+                                                    key: "hero-a-{product.id}",
 
-                                    button {
-                                        class: "add-button",
-
-                                        onclick: move |_| {
-                                            cart.with_mut(|items| {
-                                                if let Some((_, quantity)) =
-                                                    items.iter_mut()
-                                                        .find(|(id, _)| *id == index)
-                                                {
-                                                    *quantity += 1;
-                                                } else {
-                                                    items.push((index, 1));
+                                                    img {
+                                                        src: "{image}",
+                                                        alt: "{product.nombre}",
+                                                    }
                                                 }
-                                            });
-                                        },
+                                            }
+                                        }
+                                    }
 
-                                        "Agregar +"
+                                    // SEGUNDO GRUPO
+                                    div { class: "hero-group",
+
+                                        for product in product_list.iter().filter(|p| p.disponible) {
+                                            if let Some(image) = &product.imagen {
+                                                div {
+                                                    class: "hero-card",
+                                                    key: "hero-b-{product.id}",
+
+                                                    img {
+                                                        src: "{image}",
+                                                        alt: "{product.nombre}",
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+            } else {
 
-                if filtered.is_empty() {
-                    p { class: "empty", "No encontramos productos. Intenta otra búsqueda." }
-                }
-            }
-        }
+                // =====================================
+                // CATALOGO
+                // =====================================
+                section { id: "catalogo", class: "catalog",
 
-        // =========================
-        // PIE DE PÁGINA
-        // =========================
-        footer { class: if show_catalog() { "site-footer" } else { "site-footer hidden-page" },
+                    // ENCABEZADO
+                    div { class: "catalog-heading",
 
-            div { class: "footer-logo", "NEXORA." }
+                        div {
+                            small { class: "eyebrow", "NEXORA STORE" }
 
-            p { "Tecnología, variedad y estilo en un solo lugar." }
+                            h2 { "Nuestro catálogo" }
 
-            p { "© 2026 NEXORA. Todos los derechos reservados." }
-        }
+                            p { class: "subtitle",
+                                "Explora nuestros productos y encuentra tu favorito."
+                            }
+                        }
 
-        // =========================
-        // CARRITO LATERAL
-        // =========================
-        if show_cart() {
-            div { class: "cart-overlay", onclick: move |_| show_cart.set(false),
+                        // BUSCADOR
+                        input {
+                            class: "search-input",
+                            r#type: "text",
+                            placeholder: "Buscar productos...",
+                            value: "{search}",
 
-                aside {
-                    class: "cart-panel",
-
-                    onclick: move |event| event.stop_propagation(),
-
-                    div { class: "cart-header",
-
-                        h2 { "Tu carrito 🛒" }
-
-                        button {
-                            class: "close-cart",
-                            onclick: move |_| show_cart.set(false),
-                            "✕"
+                            oninput: move |event| {
+                                search.set(event.value());
+                            },
                         }
                     }
 
-                    if cart_items.is_empty() {
-                        div { class: "empty-cart",
+                    // ESTADOS DE LA API
+                    if loading() {
+                        p { class: "empty", "Cargando productos desde la base de datos..." }
+                    } else if let Some(error) = api_error() {
+                        div { class: "empty",
 
-                            p { "🛍️" }
+                            p { "No fue posible cargar el catálogo." }
 
-                            h3 { "Tu carrito está vacío" }
+                            p { "{error}" }
 
-                            span { "Agrega productos para comenzar." }
+                            p { "Verifica que el backend esté ejecutándose en el puerto 3000." }
+                        }
+                    } else {
+
+                        // ORDENAMIENTO
+                        div { class: "sort-container",
+
+                            span { "Ordenar por:" }
+
+                            select {
+                                class: "sort-select",
+                                value: "{sort_order}",
+
+                                onchange: move |event| {
+                                    sort_order.set(event.value());
+                                },
+
+                                option { value: "default", "Orden predeterminado" }
+
+                                option { value: "low", "Menor precio" }
+
+                                option { value: "high", "Mayor precio" }
+
+                                option { value: "name", "Nombre" }
+                            }
+                        }
+
+                        // CATEGORIAS
+                        div { class: "categories",
+
+                            for category in categories.iter() {
+                                button {
+                                    class: if selected_category() == *category { "category-button active" } else { "category-button" },
+
+                                    onclick: {
+                                        let category = category.clone();
+
+                                        move |_| {
+                                            selected_category.set(category.clone());
+                                        }
+                                    },
+
+                                    "{category}"
+                                }
+                            }
+                        }
+
+                        // PRODUCTOS
+                        div { class: "products",
+
+                            for (index , product) in filtered.iter() {
+                                article { key: "{product.id}", class: "product",
+
+                                    // IMAGEN
+                                    div { class: "product-image",
+
+                                        if let Some(image) = &product.imagen {
+                                            img {
+                                                src: "{image}",
+                                                alt: "{product.nombre}",
+                                            }
+                                        } else {
+                                            div { class: "image-placeholder", "Imagen no disponible" }
+                                        }
+                                    }
+
+                                    // INFORMACION
+                                    div { class: "product-info",
+
+                                        small { "{product.categoria}" }
+
+                                        h3 { "{product.nombre}" }
+
+                                        div { class: "product-bottom",
+
+                                            strong { "${product.precio:.0} MXN" }
+
+                                            // AGREGAR AL CARRITO
+                                            button {
+                                                class: if recently_added() == Some(*index) { "add-button added" } else { "add-button" },
+
+                                                onclick: {
+                                                    let product_index = *index;
+
+                                                    move |_| {
+                                                        cart.with_mut(|items| {
+                                                            if let Some((_, quantity)) = items
+                                                                .iter_mut()
+                                                                .find(|(id, _)| *id == product_index)
+                                                            {
+                                                                *quantity += 1;
+                                                            } else {
+                                                                items.push((product_index, 1));
+                                                            }
+                                                        });
+
+                                                        recently_added.set(Some(product_index));
+                                                    }
+                                                },
+
+                                                if recently_added() == Some(*index) {
+                                                    "¡Agregado! ✓"
+                                                } else {
+                                                    "Agregar +"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // SIN RESULTADOS
+                            if filtered.is_empty() {
+                                p { class: "empty",
+                                    "No encontramos productos. Intenta otra búsqueda."
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // =====================================
+            // CARRITO LATERAL
+            // =====================================
+            if show_cart() {
+                div {
+                    class: "cart-overlay",
+
+                    onclick: move |_| {
+                        show_cart.set(false);
+                    },
+
+                    aside {
+                        class: "cart-panel",
+
+                        onclick: move |event| {
+                            event.stop_propagation();
+                        },
+
+                        // ENCABEZADO
+                        div { class: "cart-header",
+
+                            h2 { "Tu carrito" }
 
                             button {
-                                class: "add-button",
+                                class: "close-cart",
 
                                 onclick: move |_| {
                                     show_cart.set(false);
-                                    show_catalog.set(true);
                                 },
 
-                                "Explorar productos"
+                                "×"
                             }
                         }
-                    } else {
-                        div { class: "cart-products",
 
-                            for (index , product , quantity) in cart_items.iter().copied() {
-                                div { class: "cart-item",
+                        // PRODUCTOS DEL CARRITO
+                        if cart().is_empty() {
+                            div { class: "empty-cart",
 
-                                    img {
-                                        src: "{product.image}",
-                                        alt: "{product.name}",
-                                    }
+                                p { "🛒" }
 
-                                    div { class: "cart-item-info",
+                                h3 { "Tu carrito está vacío" }
 
-                                        h3 { "{product.name}" }
+                                span { "Agrega algunos productos para comenzar tu compra." }
+                            }
+                        } else {
+                            div { class: "cart-products",
 
-                                        strong { "{product.price} MXN" }
+                                for (index , quantity) in cart().into_iter() {
+                                    if let Some(product) = product_list.get(index) {
+                                        div {
+                                            class: "cart-item",
+                                            key: "{product.id}",
 
-                                        div { class: "quantity-controls",
-
-                                            // DISMINUIR
-                                            button {
-                                                onclick: move |_| {
-                                                    cart.with_mut(|items| {
-                                                        if let Some((_, qty)) =
-                                                            items.iter_mut()
-                                                                .find(|(id, _)| *id == index)
-                                                        {
-                                                            *qty = qty.saturating_sub(1);
-                                                        }
-
-                                                        items.retain(|(_, qty)| *qty > 0);
-                                                    });
-                                                },
-
-                                                "−"
+                                            if let Some(image) = &product.imagen {
+                                                img {
+                                                    src: "{image}",
+                                                    alt: "{product.nombre}",
+                                                }
                                             }
 
-                                            span { "{quantity}" }
+                                            div { class: "cart-item-info",
 
-                                            // AUMENTAR
-                                            button {
-                                                onclick: move |_| {
-                                                    cart.with_mut(|items| {
-                                                        if let Some((_, qty)) =
-                                                            items.iter_mut()
-                                                                .find(|(id, _)| *id == index)
-                                                        {
-                                                            *qty += 1;
-                                                        }
-                                                    });
-                                                },
+                                                h3 { "{product.nombre}" }
 
-                                                "+"
+                                                strong { "${product.precio:.0} MXN" }
+
+                                                // CANTIDADES
+                                                div { class: "quantity-controls",
+
+                                                    // DISMINUIR
+                                                    button {
+                                                        onclick: move |_| {
+                                                            cart.with_mut(|items| {
+                                                                if let Some((_, qty)) = items
+                                                                    .iter_mut()
+                                                                    .find(|(id, _)| *id == index)
+                                                                {
+                                                                    *qty = qty.saturating_sub(1);
+                                                                }
+
+                                                                items.retain(|(_, qty)| *qty > 0);
+                                                            });
+                                                        },
+
+                                                        "−"
+                                                    }
+
+                                                    span { "{quantity}" }
+
+                                                    // AUMENTAR
+                                                    button {
+                                                        onclick: move |_| {
+                                                            cart.with_mut(|items| {
+                                                                if let Some((_, qty)) = items
+                                                                    .iter_mut()
+                                                                    .find(|(id, _)| *id == index)
+                                                                {
+                                                                    *qty += 1;
+                                                                }
+                                                            });
+                                                        },
+
+                                                        "+"
+                                                    }
+                                                }
                                             }
 
                                             // ELIMINAR
@@ -577,28 +628,250 @@ fn App() -> Element {
                             }
                         }
 
-                        // TOTAL
+                        // TOTAL Y COMPRA
                         div { class: "cart-total",
 
                             div {
                                 span { "Total" }
 
-                                strong { "${total} MXN" }
+                                strong { "${cart_total:.0} MXN" }
                             }
 
                             button {
                                 class: "checkout-button",
+                                disabled: cart().is_empty(),
 
                                 onclick: move |_| {
-                                    show_cart.set(false);
+                                    if !cart().is_empty() {
+                                        cart.set(Vec::new());
+                                        show_cart.set(false);
+                                        purchase_completed.set(true);
+                                    }
                                 },
 
                                 "Finalizar compra"
                             }
 
-                            p { "Catálogo de demostración. No se realizan cobros." }
+                            p { "Gracias por elegir NEXORA." }
                         }
                     }
+                }
+            }
+
+            // =====================================
+            // CONFIRMACION DE COMPRA
+            // =====================================
+            if purchase_completed() {
+                div { class: "success-overlay",
+
+                    div { class: "success-modal",
+
+                        h2 { "¡Gracias por su preferencia!" }
+
+                        p { "Tu compra ha sido registrada correctamente." }
+
+                        button {
+                            class: "hero-button",
+
+                            onclick: move |_| {
+                                purchase_completed.set(false);
+                                show_catalog.set(true);
+                            },
+
+                            "Volver al catálogo"
+                        }
+                    }
+                }
+            }
+
+            // =====================================
+            // PIE DE PAGINA
+            // =====================================
+            footer {
+                div { class: "footer-content",
+
+                    h2 { "NEXORA" }
+
+                    p { "Tecnología, innovación y estilo en un solo lugar." }
+
+                    small { "© 2026 NEXORA. Todos los derechos reservados." }
+                }
+            }
+
+            // =====================================
+            // NEXORA AI
+            // =====================================
+            if show_ai() {
+                div { class: "ai-chat-window",
+
+                    // ENCABEZADO
+                    div { class: "ai-chat-header",
+
+                        div { class: "ai-chat-brand",
+
+                            div { class: "ai-avatar", "N" }
+
+                            div {
+                                strong { "NEXORA AI" }
+
+                                span { "Asistente virtual" }
+                            }
+                        }
+
+                        button {
+                            class: "ai-close-button",
+                            title: "Cerrar chat",
+
+                            onclick: move |_| {
+                                show_ai.set(false);
+                            },
+
+                            "×"
+                        }
+                    }
+
+                    // ESTADO
+                    div { class: "ai-chat-status",
+
+                        span { class: "ai-status-dot" }
+
+                        if ai_loading() {
+                            "NEXORA AI está pensando..."
+                        } else {
+                            "Conectado · Llama 3.2"
+                        }
+                    }
+
+                    // MENSAJES
+                    div { class: "ai-chat-messages",
+
+                        if ai_messages().is_empty() {
+                            div { class: "ai-welcome",
+
+                                div { class: "ai-welcome-icon", "✦" }
+
+                                h3 { "¡Hola! Soy NEXORA AI" }
+
+                                p { "Pregúntame lo que quieras. Estoy aquí para ayudarte." }
+
+                                small { "Tu asistente virtual está listo para conversar." }
+                            }
+                        }
+
+                        for (index , message) in ai_messages().iter().enumerate() {
+                            div {
+                                key: "{index}",
+
+                                class: if message.es_usuario { "ai-message user" } else { "ai-message bot" },
+
+                                "{message.texto}"
+                            }
+                        }
+
+                        if ai_loading() {
+                            div { class: "ai-message bot", "Escribiendo..." }
+                        }
+                    }
+
+                    // AREA DE ESCRITURA
+                    div { class: "ai-chat-compose",
+
+                        textarea {
+                            class: "ai-chat-input",
+                            placeholder: "Escribe tu mensaje...",
+                            rows: 2,
+                            value: "{ai_input}",
+                            disabled: ai_loading(),
+
+                            oninput: move |event| {
+                                ai_input.set(event.value());
+                            },
+                        }
+
+                        // BOTON PARA ENVIAR
+                        button {
+                            class: "ai-send-button",
+                            disabled: ai_loading(),
+
+                            onclick: move |_| {
+                                let texto = ai_input().trim().to_string();
+
+                                if !texto.is_empty() && !ai_loading() {
+                                    // MENSAJE DEL USUARIO
+                                    ai_messages
+                                        .with_mut(|messages| {
+                                            messages
+                                                .push(MensajeChat {
+                                                    es_usuario: true,
+                                                    texto: texto.clone(),
+                                                });
+                                        });
+                                    ai_input.set(String::new());
+                                    ai_loading.set(true);
+                                    spawn(async move {
+                                        let resultado = async {
+                                            let cliente = reqwest::Client::new();
+                                            let respuesta = cliente
+                                                .post(CHAT_API_URL)
+                                                .json(&ChatRequest { message: texto })
+                                                .send()
+                                                .await
+                                                .map_err(|error| {
+                                                    format!("No se pudo conectar con NEXORA: {error}")
+                                                })?;
+                                            let respuesta = respuesta
+                                                .error_for_status()
+                                                .map_err(|error| {
+                                                    format!("El servidor respondió con un error: {error}")
+                                                })?;
+                                            let datos = respuesta
+                                                .json::<ChatResponse>()
+                                                .await
+                                                .map_err(|error| {
+                                                    format!("No se pudo interpretar la respuesta: {error}")
+                                                })?;
+
+                                            Ok::<String, String>(datos.reply)
+                                        }
+                                            .await;
+                                        let mensaje = match resultado {
+                                            Ok(respuesta) => respuesta,
+                                            Err(error) => format!("No pude responder en este momento. {error}"),
+                                        };
+                                        ai_messages
+                                            .with_mut(|messages| {
+                                                messages
+                                                    .push(MensajeChat {
+                                                        es_usuario: false,
+                                                        texto: mensaje,
+                                                    });
+                                            });
+                                        ai_loading.set(false);
+                                    });
+                                }
+                            },
+
+                            "Enviar"
+                        }
+                    }
+                }
+            }
+
+            // =====================================
+            // BOTON FLOTANTE DE NEXORA AI
+            // =====================================
+            button {
+                class: "ai-launcher",
+                title: "Hablar con NEXORA AI",
+
+                onclick: move |_| {
+                    show_ai.set(!show_ai());
+                },
+
+                if show_ai() {
+                    "×"
+                } else {
+                    "✦"
                 }
             }
         }
