@@ -581,13 +581,19 @@ async fn main() {
         .with_state(pool)
         .layer(cors);
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000")
-        .await
-        .expect("No se pudo iniciar el servidor");
+   
+let port = std::env::var("PORT")
+    .unwrap_or_else(|_| "10000".to_string());
 
-    println!("NEXORA API disponible en http://127.0.0.1:3000");
+let address = format!("0.0.0.0:{port}");
 
-    axum::serve(listener, app)
-        .await
-        .expect("Error ejecutando el servidor");
-}
+let listener = tokio::net::TcpListener::bind(&address)
+    .await
+    .expect("No se pudo iniciar el servidor");
+
+println!("NEXORA API disponible en {address}");
+
+axum::serve(listener, app)
+    .await
+    .expect("Error ejecutando el servidor");
+    }
