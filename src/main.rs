@@ -2,8 +2,8 @@
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
-const API_URL: &str = "http://127.0.0.1:3000/productos";
-const CHAT_API_URL: &str = "http://127.0.0.1:3000/chat";
+const API_URL: &str = "https://mi-pagina-web-k05k.onrender.com/productos";
+const CHAT_API_URL: &str = "https://mi-pagina-web-k05k.onrender.com/chat";
 
 // =====================================
 // MODELOS DE LA API
